@@ -39,7 +39,9 @@ run "E2  plane half outside the scan"          $H examples/edge/partly_outside.c
 run "E3  plane completely outside the scan"    $H examples/edge/fully_outside.csv  $OUT/E3_fully_outside.mp4
 
 echo
-echo "######## BAD INPUT (must fail with a clear message, no video) ########"
+echo "######## BAD INPUT ########"
+echo "# B1-B6, B12-B14: one bad plane -> warning + error frame in the video, exit code 0"
+echo "# B7-B11, B15-B16: unusable file / argument -> clear message, exit code 2, no video"
 run "B1  plane is not isosceles"               $H examples/bad/not_isosceles.csv $OUT/B1.mp4
 run "B2  three points on one line"             $H examples/bad/collinear.csv     $OUT/B2.mp4
 run "B3  four points not on one plane"         $H examples/bad/not_coplanar.csv  $OUT/B3.mp4

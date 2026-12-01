@@ -15,8 +15,8 @@ and each module knows only about the step before it:
 ```
   file.nrrd ──► io.load_volume ──► numpy array ──┐
                                                   ├──► Projector.project(plane) ──► image ──► io.write_video ──► file.mp4
-  file.csv  ──► io.read_planes ──► [Plane, ...] ─┘
-                       │
+  file.csv  ──► io.read_plane_entries ──► [PlaneEntry, ...] ─┘   (a bad line = an entry with an error;
+                       │                                         the demo draws io.error_frame for it)
                        └── Plane.from_points  (validation)
 ```
 
@@ -60,7 +60,9 @@ classDiagram
     class io {
         <<module>>
         +load_volume(path) ndarray
+        +read_plane_entries(path) list~PlaneEntry~
         +read_planes(path) list~Plane~
+        +error_frame(line, message, shape) ndarray
         +check_output_path(path) Path
         +intensity_window(volume) tuple
         +to_uint8(image, lo, hi) ndarray
@@ -161,10 +163,11 @@ adding any behaviour.
 | Layer | Raises | Message contains |
 | --- | --- | --- |
 | `Plane` | `PlaneError` (a `ValueError`) | the rule that is broken |
-| `io.read_planes` | `ValueError` | file name + **line number** + the rule |
+| `io.read_plane_entries` | – for a bad line: an entry with `error` (**line number** + the rule); `FileNotFoundError` / `ValueError` only if the file is missing or has no planes | the rule, and the line it is on |
+| `io.read_planes` (strict) | `ValueError` | file name + **line number** + the rule |
 | `io.load_volume`, `check_output_path` | `FileNotFoundError`, `ValueError` | file name + reason |
 | `Projector` | `ValueError` | what is wrong with the volume |
-| `Ex0.main` | – (catches all of the above) | prints `error: …`, returns exit code 2 |
+| `Ex0.main` | – (catches all of the above) | a bad plane line: prints `warning: …` and puts an **error frame** in the video (FR-6); any other error: prints `error: …`, returns exit code 2 |
 
 So the core code never prints or exits (it can be used as a library, SRS 2.1
 "Developer"), and the user never sees a Python traceback (NFR-3).
@@ -172,9 +175,9 @@ So the core code never prints or exits (it can be used as a library, SRS 2.1
 ### 4.6 Validate everything before doing any work
 
 `Ex0.py` first checks the output path, loads the volume and parses **all**
-planes, and only then starts projecting and writing. A bad line 87 is found
-in milliseconds, not after 86 frames were already rendered, and a bad input
-never leaves a half-written video (FR-13).
+planes, and only then starts projecting and writing. A bad plane on line 87 is
+found in milliseconds and reported (as a warning, with an error frame in its
+place, FR-6); a bad file or path never leaves a half-written video (FR-13).
 
 ### 4.7 Display is separate from the algorithm
 

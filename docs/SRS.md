@@ -92,7 +92,7 @@ Example:
 ```
 
 ### 3.3 Output video
-- One frame per plane, in the same order as the CSV.
+- One frame per plane, in the same order as the CSV. A plane that is not valid gets an error frame at its place (FR-6), so frame *i* always belongs to plane *i*.
 - Grayscale.
 
 ---
@@ -106,13 +106,13 @@ Example:
 | **FR-3** | The system shall reject a volume that is not 3D, or whose size is outside 1 ≤ s < 1024, with a clear error message. |
 | **FR-4** | The system shall accept a plane defined by 3 points (a, b, c) where \|dist(a,b) − dist(a,c)\| < EPS. |
 | **FR-5** | The system shall accept a plane defined by 4 points (a1, a2, b, c) where \|dist(a1,b) − dist(a2,c)\| < EPS, dist(a1,a2) ≤ dist(b,c), and all 4 points lie on the same plane (the rules in the assignment). In addition, the shape must really be an isosceles trapezoid: a1–a2 parallel to b–c and pointing the same way (the legs do not cross), and symmetric (not a parallelogram). |
-| **FR-6** | The system shall reject an invalid plane (e.g. not isosceles, points on one line) with a message that says which rule failed and on which CSV line. |
+| **FR-6** | The system shall reject an invalid plane (e.g. not isosceles, points on one line) by raising an exception whose message says which rule failed. In the demo, an invalid plane shall not stop the run: it gets an **error frame** in the video (a black frame that names the CSV line and the rule), a warning with the same text is printed, and every other (valid) plane gives its correct frame. This follows the course staff's answer to the assignment question "error or skip the bad frame?": an exception for an invalid point set, and an error frame in the demo's video. |
 | **FR-7** | The system shall compute the 2D projection of the volume on a given plane, using the [course algorithm](#6-the-required-algorithm-from-the-assignment). |
 | **FR-8** | Points of the plane that fall outside the volume shall get the value 0. |
 | **FR-9** | The system shall read a list of planes from a CSV file (format in [section 3.2](#32-plane-file-csv)). |
 | **FR-10** | The system shall save the projections of all planes as an MP4 video, one frame per plane, in CSV order. |
 | **FR-11** | The brightness scale shall be the same for all frames of one video, so the video does not flicker. |
-| **FR-12** | The system shall reject a plane whose legs or base are longer than 4096 voxels (more than twice the largest diagonal of any allowed volume), with a clear message, instead of running out of memory. |
+| **FR-12** | The system shall treat a plane whose legs or base are longer than 4096 voxels (more than twice the largest diagonal of any allowed volume) as invalid (FR-6), with a clear message, instead of running out of memory. |
 | **FR-13** | The system shall check, before doing any work, that the output file can be created (its folder exists, the name ends with `.mp4`), and shall report a failure while writing the video as an error, without leaving a broken file. |
 
 ---
@@ -123,7 +123,7 @@ Example:
 | --- | --- | --- |
 | **NFR-1** | Performance | For a 500³ volume, the system shall compute at least **30 projections per second** (required), with a target of **100+ per second**. |
 | **NFR-2** | Correctness | A rectangle aligned with the volume's axes shall give exactly the same values as the matching slice of the volume, starting one row below the top edge a1–a2 (the course algorithm steps before it samples, see [ALGORITHM.md, section 3, #4](ALGORITHM.md#3-what-the-course-algorithm-leaves-open-and-our-decisions)). |
-| **NFR-3** | Robustness | The system shall not crash on invalid input (missing file, bad CSV, plane outside the volume, huge plane, bad output path). It shall print a one-line error (never a Python traceback) and exit with a non-zero code. |
+| **NFR-3** | Robustness | The system shall not crash on invalid input (missing file, bad CSV, plane outside the volume, huge plane, bad output path). It shall never show a Python traceback. An invalid plane line is handled as in FR-6 (warning + error frame, exit code 0). Every other problem (missing or unreadable file, CSV without any plane, bad output path, bad option) shall print a one-line error and exit with a non-zero code, without creating a video. |
 | **NFR-4** | Maintainability | The code shall be split into separate modules: file input/output, plane definition, and projection. |
 | **NFR-5** | Testability | Every functional requirement shall be covered by at least one automated test. |
 | **NFR-6** | Portability | The system shall run on macOS, Linux and Windows with only free, open-source libraries. |

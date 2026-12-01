@@ -83,14 +83,16 @@ Each case uses a synthetic volume whose correct result we can compute by hand.
 | TC-IO1 | NRRD file of each synthetic volume | Loaded with the right shape and type |
 | TC-IO2 | 2D NRRD file | Rejected: "expected a 3D volume" |
 | TC-IO3 | CSV with comments, blank lines, 9- and 12-number rows | Correct list of planes |
-| TC-IO4 | CSV with a non-number | Rejected, the message names the line |
-| TC-IO5 | CSV with an invalid plane on line 3 | Rejected, the message says line 3 and the rule |
+| TC-IO4 | CSV with a non-number | `read_planes` (strict) rejects it, the message names the line |
+| TC-IO5 | CSV with an invalid plane on line 3 | `read_planes` (strict) rejects it, the message says line 3 and the rule |
 | TC-IO6 | Empty CSV | Rejected: "no planes found" |
 | TC-IO7 | Video from frames of different sizes | MP4 is written; frame count equals the number of planes |
 | TC-IO8 | Typo in the **first** line (`6,4,0x`) | Rejected with "line 1", not skipped as a header |
 | TC-IO9 | Header after comment lines; two header lines | First is skipped; the second is an error |
 | TC-IO10 | Spaces, semicolons, tabs, Excel byte-order mark | Read correctly |
 | TC-IO11 | Output path: missing folder, not `.mp4`, a folder | Rejected before any work |
+| TC-IO13 | `read_plane_entries` on a CSV with valid lines and 3 kinds of bad lines (legs differ, non-number, wrong count) | One entry per line, in order; bad lines have `error` (with the rule) and no plane; the valid lines after them are still read. A CSV without plane lines is still rejected |
+| TC-IO14 | `error_frame(line, message, shape)` | Grey `uint8` image, at least 160×320, mostly black with white border and text; differs for another line number |
 | TC-IO12 | Lines led by the point count (`3,…` / `4,…`), header `Number of Points (3 or 4),x1,…`, empty cells at the end | Same planes as without the count; a wrong count (`4` with 9 coordinates, `5,…`) is rejected with the line number |
 
 ---
@@ -107,14 +109,17 @@ The demo is the part graders run, so it gets its own tests. Each one runs
 | TC-D3 | Cut through the bright cube | The frame shows a bright area on black |
 | TC-D4 | Mix of triangles (9 numbers) and rectangles (12) in one CSV | Exit code 0, one frame each |
 | TC-D5 | NRRD file does not exist | Exit code ≠ 0, message "file not found"; no MP4 created |
-| TC-D6 | CSV has an invalid plane | Exit code ≠ 0, message names the line; no MP4 created |
+| TC-D6 | CSV has an invalid plane between two valid ones | Exit code 0; warning names the line and the rule; the MP4 has 3 frames; the valid frames equal their normal projections; the invalid one is an error frame |
 | TC-D7 | Wrong number of arguments | Exit code ≠ 0, usage message |
 | TC-D8 | Real scan `MRHead.nrrd` + `examples/axial_sweep.csv` | Video plays; we check it by eye ([section 6.2](#62-visual-check-manual)) |
 | TC-D9 | Output folder does not exist | Exit code ≠ 0, clear message, no traceback |
-| TC-D10 | A plane with legs of 100,000 voxels | Exit code ≠ 0, "line 1 … too large", no traceback, no MP4 |
+| TC-D10 | A plane with legs of 100,000 voxels | Exit code 0, warning "line 1 … too large", no traceback, the MP4 has one error frame (no memory problem) |
 | TC-D11 | `--fps 0`, `--fps -5`, `--fps abc` | Exit code ≠ 0, message about `--fps` |
+| TC-D12 | Six lines: collinear, non-number, wrong count, too large, and two valid | Exit code 0, 4 warnings, 6 frames |
+| TC-D13 | Every plane invalid | Exit code 0, a video of error frames, one per line |
+| TC-D14 | CSV with no planes | Exit code ≠ 0, "no planes found", no MP4 |
 
-TC-D1 to TC-D7 and TC-D9 to TC-D11 use the small synthetic files, so they run in under a second.
+TC-D1 to TC-D7 and TC-D9 to TC-D14 use the small synthetic files, so they run in under a second.
 
 ---
 

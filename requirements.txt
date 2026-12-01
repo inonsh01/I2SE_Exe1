@@ -4,3 +4,4 @@ pynrrd>=1.0,<2
 pytest>=7
 imageio>=2.31,<3
 imageio-ffmpeg>=0.4.9
+pillow>=9      # draws the error frame (also installed with imageio)

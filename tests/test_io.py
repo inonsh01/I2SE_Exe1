@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from projection.io import check_output_path, intensity_window, load_volume, read_planes, to_uint8, write_video
+from projection.io import (check_output_path, error_frame, intensity_window, load_volume, read_plane_entries, read_planes,
+                           to_uint8, write_video)
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -170,3 +171,39 @@ def test_tc_io12_bad_count_rejected(tmp_path):
     f.write_text("5,3,0,0,0,4,0,6,4,0\n")
     with pytest.raises(ValueError, match=r"line 1: .*number of points \(3 or 4\), but it is 5"):
         read_planes(f)
+
+
+# ----------------------------------------------------------------- TC-IO13, TC-IO14 (FR-6: error frame)
+def test_tc_io13_entries_keep_going_after_an_invalid_line(tmp_path):
+    f = tmp_path / "p.csv"
+    f.write_text("# planes\n"
+                 "3,0,0, 0,4,0, 6,4,0\n"                  # line 2: valid
+                 "0,0,0, 0,10,0, 3,3,0\n"                 # line 3: legs differ
+                 "3,0,x, 0,4,0, 6,4,0\n"                  # line 4: not a number
+                 "0,0,0, 1,2\n"                           # line 5: wrong count
+                 "3,0,0, 0,4,0, 6,4,0\n")                 # line 6: valid again
+    entries = read_plane_entries(f)
+    assert [e.line for e in entries] == [2, 3, 4, 5, 6]
+    assert [e.plane is not None for e in entries] == [True, False, False, False, True]
+    assert [e.error is None for e in entries] == [True, False, False, False, True]
+    assert "legs differ" in entries[1].error
+    assert "not a number: x" in entries[2].error
+    assert "9 or 12" in entries[3].error
+
+
+def test_tc_io13_entries_still_reject_a_file_without_planes(tmp_path):
+    f = tmp_path / "p.csv"
+    f.write_text("# nothing\n")
+    with pytest.raises(ValueError, match="no planes"):
+        read_plane_entries(f)
+    with pytest.raises(FileNotFoundError):
+        read_plane_entries(tmp_path / "nope.csv")
+
+
+def test_tc_io14_error_frame_is_a_marked_black_frame():
+    frame = error_frame(7, "legs differ in length", (50, 400))
+    assert frame.dtype == np.uint8 and frame.ndim == 2
+    assert frame.shape == (160, 400)                         # at least 160 high; width follows the shape
+    assert frame.max() == 255                                # border and text are white
+    assert (frame == 0).mean() > 0.5                         # but it is mostly black
+    assert not np.array_equal(frame, error_frame(8, "legs differ in length", (50, 400)))   # names the line

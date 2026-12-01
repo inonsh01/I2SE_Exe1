@@ -1,11 +1,13 @@
 """File input/output: NRRD volumes, CSV plane lists, MP4 videos.
 
-SRS: FR-1 (load NRRD), FR-9 (read CSV), FR-10 (write MP4), FR-11 (same
-brightness scale for every frame).
+SRS: FR-1 (load NRRD), FR-6 (invalid plane -> error frame), FR-9 (read CSV),
+FR-10 (write MP4), FR-11 (same brightness scale for every frame).
 """
 from __future__ import annotations
 
 import re
+import textwrap
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -55,23 +57,41 @@ def _drop_point_count(numbers: list[float]) -> list[float]:
     return coords
 
 
-def read_planes(path: str | Path) -> list[Plane]:
-    """Read planes from a CSV file: one plane per line, 9 or 12 numbers.
+@dataclass(frozen=True)
+class PlaneEntry:
+    """One plane line of the CSV: a valid plane, or the reason it is not valid.
 
-    A line may also start with the number of points (3 or 4), as in
-    "3,ax,ay,az,bx,by,bz,cx,cy,cz" (10 numbers) or "4,..." (13 numbers);
-    the count must match the coordinates that follow. Empty cells at the
-    end of a line (",,,") are ignored. Numbers may be separated by commas, semicolons or spaces. Blank lines and
-    lines starting with '#' are skipped. The first non-comment line is
-    skipped as a header only if it contains no numbers at all (for example
-    "ax,ay,az,..."). A line that mixes numbers and text is always an error,
-    so a typo in the first plane is never dropped silently. Any error names
-    the line number.
+    Exactly one of `plane` and `error` is set. `error` is the rule that is
+    broken (without the file name; `line` says where to look).
+    """
+    line: int
+    plane: Plane | None = None
+    error: str | None = None
+
+
+def read_plane_entries(path: str | Path) -> list[PlaneEntry]:
+    """Read the CSV and return one entry per plane line, in file order.
+
+    A line that does not describe a valid plane (not isosceles, a word instead
+    of a number, wrong count of numbers, ...) does not stop the reading: it
+    becomes an entry with `error` set, so the caller can decide what to do
+    (the demo shows an error frame, FR-6). The file itself must be readable
+    and hold at least one plane line, otherwise ValueError / FileNotFoundError.
+
+    Format: one plane per line, 9 or 12 numbers. A line may also start with
+    the number of points (3 or 4), as in "3,ax,ay,az,bx,by,bz,cx,cy,cz"
+    (10 numbers) or "4,..." (13 numbers); the count must match the
+    coordinates that follow. Empty cells at the end of a line (",,,") are
+    ignored. Numbers may be separated by commas, semicolons or spaces. Blank
+    lines and lines starting with '#' are skipped. The first non-comment line
+    is skipped as a header only if it contains no numbers at all (for example
+    "ax,ay,az,..."). A line that mixes numbers and text is never a header: it
+    is an error entry, so a typo in the first plane is never dropped silently.
     """
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(f"{path}: file not found")
-    planes: list[Plane] = []
+    entries: list[PlaneEntry] = []
     header_allowed = True
     with open(path, encoding="utf-8-sig") as f:   # utf-8-sig: ignore a BOM from Excel
         for line_no, line in enumerate(f, start=1):
@@ -85,14 +105,29 @@ def read_planes(path: str | Path) -> list[Plane]:
                     header_allowed = False
                     continue  # header line
                 bad = [c for c, n in zip(cells, numbers) if n is None]
-                raise ValueError(f"{path}, line {line_no}: not a number: {', '.join(bad)}")
+                entries.append(PlaneEntry(line_no, error=f"not a number: {', '.join(bad)}"))
+                header_allowed = False
+                continue
             header_allowed = False
             try:
-                planes.append(Plane.from_points(_drop_point_count(numbers)))
+                entries.append(PlaneEntry(line_no, plane=Plane.from_points(_drop_point_count(numbers))))
             except PlaneError as e:
-                raise ValueError(f"{path}, line {line_no}: {e}") from None
-    if not planes:
+                entries.append(PlaneEntry(line_no, error=str(e)))
+    if not entries:
         raise ValueError(f"{path}: no planes found")
+    return entries
+
+
+def read_planes(path: str | Path) -> list[Plane]:
+    """Strict version of read_plane_entries: the first invalid line raises ValueError.
+
+    The message names the file and the line number.
+    """
+    planes: list[Plane] = []
+    for entry in read_plane_entries(path):
+        if entry.error is not None:
+            raise ValueError(f"{path}, line {entry.line}: {entry.error}")
+        planes.append(entry.plane)
     return planes
 
 
@@ -127,6 +162,39 @@ def to_uint8(image: np.ndarray, lo: float, hi: float) -> np.ndarray:
         hi = lo + 1
     scaled = (image.astype(np.float32) - lo) * (255.0 / (hi - lo))
     return np.clip(scaled, 0, 255).astype(np.uint8)
+
+
+ERROR_FRAME_MIN_SHAPE = (160, 320)   # (height, width): big enough to read the message
+
+
+def error_frame(line: int, message: str, shape: tuple[int, int] = ERROR_FRAME_MIN_SHAPE) -> np.ndarray:
+    """A black grey-level frame that marks a plane that could not be projected (FR-6).
+
+    It shows a white border, a cross, and the CSV line number with the broken
+    rule. `shape` is (height, width); it is made at least ERROR_FRAME_MIN_SHAPE.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+
+    h = max(int(shape[0]), ERROR_FRAME_MIN_SHAPE[0])
+    w = max(int(shape[1]), ERROR_FRAME_MIN_SHAPE[1])
+    img = Image.new("L", (w, h), 0)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([0, 0, w - 1, h - 1], outline=255, width=3)
+    draw.line([0, 0, w - 1, h - 1], fill=90, width=2)
+    draw.line([0, h - 1, w - 1, 0], fill=90, width=2)
+    try:
+        font = ImageFont.load_default(size=14)       # Pillow >= 10.1
+    except TypeError:
+        font = ImageFont.load_default()
+    lines = [f"ERROR: invalid plane (CSV line {line})"]
+    lines += textwrap.wrap(message, width=max(20, (w - 24) // 8)) or [""]
+    y = 12
+    for text in lines:
+        box = draw.textbbox((12, y), text, font=font)
+        draw.rectangle([box[0] - 3, box[1] - 2, box[2] + 3, box[3] + 2], fill=0)   # readable over the cross
+        draw.text((12, y), text, fill=255, font=font)
+        y += (box[3] - box[1]) + 8
+    return np.asarray(img, dtype=np.uint8).copy()
 
 
 def write_video(frames: list[np.ndarray], path: str | Path, fps: int = 10) -> None:

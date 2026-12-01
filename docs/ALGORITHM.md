@@ -181,7 +181,7 @@ it is rejected.
 | --- | --- |
 | Plane partly outside the volume | Outside points are 0; the rest is drawn normally. |
 | Plane completely outside the volume | An all-black image (no error). |
-| Plane not isosceles, or points on one line | Rejected before projecting (FR-6). |
+| Plane not isosceles, or points on one line | Rejected before projecting: `Plane` raises `PlaneError`. The demo shows an error frame for it and continues (FR-6). |
 | Very thin triangle (short base) | Some rows may have no pixel centre inside them; they stay black. |
 
 ---

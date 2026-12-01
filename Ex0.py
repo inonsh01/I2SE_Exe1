@@ -7,6 +7,11 @@ Usage:
     file.csv   one plane per line: 9 numbers (a, b, c) or 12 (a1, a2, b, c),
                optionally led by the number of points: 3,... or 4,...
     file.mp4   the output video, one frame per plane, in CSV order
+
+A plane that is not valid (not isosceles, a word instead of a number, ...)
+does not stop the run: its frame is a black "error frame" that names the CSV
+line and the broken rule, and a warning is printed. All other planes give
+their normal frames.
 """
 from __future__ import annotations
 
@@ -16,7 +21,8 @@ import time
 from pathlib import Path
 
 from projection import Projector
-from projection.io import check_output_path, intensity_window, load_volume, read_planes, to_uint8, write_video
+from projection.io import (ERROR_FRAME_MIN_SHAPE, check_output_path, error_frame, intensity_window, load_volume,
+                           read_plane_entries, to_uint8, write_video)
 
 
 def _positive_int(text: str) -> int:
@@ -47,24 +53,31 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out = check_output_path(args.mp4)
         volume = load_volume(args.nrrd)
-        planes = read_planes(args.csv)
+        entries = read_plane_entries(args.csv)
         projector = Projector(volume)
     except (OSError, ValueError) as e:
         return _fail(e)
-    print(f"volume: {volume.shape} {volume.dtype}, planes: {len(planes)}")
+    invalid = [e for e in entries if e.error is not None]
+    print(f"volume: {volume.shape} {volume.dtype}, planes: {len(entries)}")
+    for e in invalid:    # FR-6: say which line and which rule, then go on
+        print(f"warning: {args.csv}, line {e.line}: {e.error} -> error frame", file=sys.stderr)
 
-    # 2. project every plane
+    # 2. project every valid plane
     start = time.perf_counter()
     try:
-        images = [projector.project(p) for p in planes]
+        images = {e.line: projector.project(e.plane) for e in entries if e.plane is not None}
     except MemoryError:
         return _fail("not enough memory to project the planes (planes too large?)")
     seconds = time.perf_counter() - start
     print(f"projected {len(images)} planes in {seconds:.3f} s ({len(images) / max(seconds, 1e-9):.0f} per second)")
 
-    # 3. one brightness scale for the whole video (FR-11), then write it
+    # 3. one brightness scale for the whole video (FR-11); an invalid plane
+    #    becomes an error frame in its place (FR-6, same order as the CSV)
     lo, hi = intensity_window(volume)
-    frames = [to_uint8(img, lo, hi) for img in images]
+    shape = (max((i.shape[0] for i in images.values()), default=ERROR_FRAME_MIN_SHAPE[0]),
+             max((i.shape[1] for i in images.values()), default=ERROR_FRAME_MIN_SHAPE[1]))
+    frames = [to_uint8(images[e.line], lo, hi) if e.plane is not None else error_frame(e.line, e.error, shape)
+              for e in entries]
     try:
         write_video(frames, out, fps=args.fps)
     except (OSError, RuntimeError, ValueError) as e:
