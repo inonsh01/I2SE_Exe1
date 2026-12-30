@@ -2,6 +2,8 @@
 
 Introduction to Software Engineering - Exercise 1
 
+**Result:** 196 planes per second on a 500³ volume with oblique planes (requirement: 30), 79 passing pytest tests.
+
 ## The Problem
 
 We are given a 3D volume M (for example an MRI scan) stored as an NRRD file.
